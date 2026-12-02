@@ -1,0 +1,21 @@
+# libArabic v0.1 (probe) — شنو هذا وشلون تستعمله
+
+**مو تعريب كامل.** هذا بناء تجريبي يثبت: (1) AML يحمّل المود، (2) واجهة aml شغالة، (3) رموز libGTASA تنحل. ما يغيّر اللعبة إلا لو سويت ملف `arabic_hook.txt` (يسجّل فقط، ما يغيّر شي).
+
+## البناء بدون كمبيوتر (من الموبايل)
+1. سوّي مستودع GitHub جديد.
+2. Add file → Create new file. اكتب الاسم: `.github/workflows/build.yml` والصق محتوى `build_single.yml` (ملف واحد يحتوي كل الكود).
+3. تبويب Actions → Build libArabic → Run workflow. بعد ما يخلص، نزّل artifact `libArabic` (فيه libArabic.so).
+> الـWorkflow ما انجرّب على GitHub من طرفي. إذا فشل ابعث لي نص الخطأ.
+
+## المسارات
+- `libArabic.so` ← `Android_unprotected/data/com.rockstargames.gtasa/mods/` (مسار مؤكد من إعدادك).
+- شيل `libMP32.so` أثناء التجربة.
+- السجل يُكتب في `files/arabic_log.txt` (المسار المفترض `/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/` — غير مؤكد؛ إذا ما انكتب، السجل بالـlogcat بوسم ArabicMod، وأيضاً راجع aml_crashlog.txt إذا كرشت).
+
+## تجربة بدون كود (اختيارية، مو مضمونة)
+اللعبة تقرأ `RUSSIAN.GXT` و`Textures\Fonts\RussianFont.png/.met` عند اختيار الروسي (مؤكد من نصوص libGTASA). جرّب بنسخة احتياطية:
+- `arabic.gxt` ← `files/TEXT/russian.gxt` (حروف صغيرة مثل الـAPK، حساسية الحروف غير مؤكدة)
+- `Textures/fonts/ArabicFont.met/.png` ← `files/Textures/fonts/RussianFont.met/.png`
+- اختر "Русский" من اللغات.
+المتوقع: يمكن تطلع رموز غلط، لأن مسار الروسي يستعمل جدولين (`russian_table`, `russian_unicode_table`) لتحويل الحروف وما أعرف كيف يتعامل مع U+FE80+. النتيجة (حتى لو خربت) تفيدني.
