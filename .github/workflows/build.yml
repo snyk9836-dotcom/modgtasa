@@ -1,0 +1,232 @@
+name: Build libArabic
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write sources and build
+        run: |
+          set -e
+          mkdir -p jni src
+          cat > jni/Android.mk <<'EOF_AR_0'
+          LOCAL_PATH := $(call my-dir)/..
+          include $(CLEAR_VARS)
+          LOCAL_MODULE    := Arabic
+          LOCAL_SRC_FILES := src/main.cpp
+          LOCAL_ARM_MODE  := thumb
+          LOCAL_CPPFLAGS  := -O2 -std=c++17 -fno-rtti -fno-exceptions
+          LOCAL_LDLIBS    := -llog -ldl
+          include $(BUILD_SHARED_LIBRARY)
+          EOF_AR_0
+          cat > jni/Application.mk <<'EOF_AR_1'
+          APP_ABI := armeabi-v7a
+          APP_PLATFORM := android-21
+          APP_STL := c++_static
+          EOF_AR_1
+          cat > src/iaml_min.h <<'EOF_AR_2'
+          // Minimal IAML layout. Slot order DERIVED from libAML.so (AML 1.3.0) vtable _ZTV3AML
+          // (relocation table), NOT from the original iaml.h. Only the 4 slots with real
+          // signatures are used by this mod; the rest are placeholders that keep the layout.
+          #pragma once
+          #include <stdint.h>
+          struct IAML {
+              virtual void s00_GetCurrentGame() = 0;   // slot 0
+              virtual void s01_GetConfigPath() = 0;   // slot 1
+              virtual void s02_HasMod() = 0;   // slot 2
+              virtual void s03_HasModOfVersion() = 0;   // slot 3
+              virtual uintptr_t GetLib(const char* soname) = 0;   // slot 4
+              virtual uintptr_t GetSym(void* libHandle, const char* sym) = 0;   // slot 5
+              virtual void Hook(void* addr, void* repl, void** orig) = 0;   // slot 6
+              virtual void s07_HookPLT() = 0;   // slot 7
+              virtual void s08_Unprot() = 0;   // slot 8
+              virtual void s09_Write() = 0;   // slot 9
+              virtual void s10_Read() = 0;   // slot 10
+              virtual void s11_PlaceNOP() = 0;   // slot 11
+              virtual void s12_PlaceJMP() = 0;   // slot 12
+              virtual void s13_PlaceRET() = 0;   // slot 13
+              virtual void s14_GetDataPath() = 0;   // slot 14
+              virtual void s15_GetAndroidDataPath() = 0;   // slot 15
+              virtual void s16_GetSym_addr() = 0;   // slot 16
+              virtual void s17_GetLibLength() = 0;   // slot 17
+              virtual void s18_Redirect() = 0;   // slot 18
+              virtual void s19_PlaceBL() = 0;   // slot 19
+              virtual void s20_PlaceBLX() = 0;   // slot 20
+              virtual void s21_PatternScan_str() = 0;   // slot 21
+              virtual void s22_PatternScan_range() = 0;   // slot 22
+              virtual void s23_PatchForThumb() = 0;   // slot 23
+              virtual void s24_GetFeatures() = 0;   // slot 24
+              virtual void s25_HookVtableFunc_a() = 0;   // slot 25
+              virtual void s26_IsGameFaked() = 0;   // slot 26
+              virtual void s27_GetRealCurrentGame() = 0;   // slot 27
+              virtual void* GetLibHandle(const char* soname) = 0;   // slot 28
+              virtual void s29_GetLibHandle_addr() = 0;   // slot 29
+              virtual void s30_IsCorrectXDLHandle() = 0;   // slot 30
+              virtual void s31_GetLibXDL() = 0;   // slot 31
+              virtual void s32_GetAddrBaseXDL() = 0;   // slot 32
+              virtual void s33_GetSymSizeXDL() = 0;   // slot 33
+              virtual void s34_GetSymNameXDL() = 0;   // slot 34
+              virtual void s35_ShowToast() = 0;   // slot 35
+              virtual void s36_DownloadFile() = 0;   // slot 36
+              virtual void s37_DownloadFileToData() = 0;   // slot 37
+              virtual void s38_FileMD5() = 0;   // slot 38
+              virtual void s39_GetModsLoadedCount() = 0;   // slot 39
+              virtual void s40_GetJNIEnvironment() = 0;   // slot 40
+              virtual void s41_GetAppContextObject() = 0;   // slot 41
+              virtual void s42_HasModOfBiggerVersion() = 0;   // slot 42
+              virtual void s43_HookVtableFunc_b() = 0;   // slot 43
+              virtual void s44_PlaceNOP4() = 0;   // slot 44
+              virtual void s45_GetAndroidDataRootPath() = 0;   // slot 45
+              virtual void s46_HookB() = 0;   // slot 46
+              virtual void s47_HookBL() = 0;   // slot 47
+              virtual void s48_HookBLX() = 0;   // slot 48
+              virtual void s49_MLSSaveFile() = 0;   // slot 49
+              virtual void s50_MLSHasValue() = 0;   // slot 50
+              virtual void s51_MLSDeleteValue() = 0;   // slot 51
+              virtual void s52_MLSSetInt() = 0;   // slot 52
+              virtual void s53_MLSSetFloat() = 0;   // slot 53
+              virtual void s54_MLSSetInt64() = 0;   // slot 54
+              virtual void s55_MLSSetStr() = 0;   // slot 55
+              virtual void s56_MLSGetInt() = 0;   // slot 56
+              virtual void s57_MLSGetFloat() = 0;   // slot 57
+              virtual void s58_MLSGetInt64() = 0;   // slot 58
+              virtual void s59_MLSGetStr() = 0;   // slot 59
+              virtual void s60_IsThumbAddr() = 0;   // slot 60
+              virtual void s61_GetBranchDest() = 0;   // slot 61
+              virtual void s62_GetAndroidVersion() = 0;   // slot 62
+              virtual void s63_CopyFile() = 0;   // slot 63
+              virtual void s64_RedirectReg() = 0;   // slot 64
+              virtual void s65_HasAddrExecFlag() = 0;   // slot 65
+              virtual void s66_ToggleHook() = 0;   // slot 66
+              virtual void s67_DeHook() = 0;   // slot 67
+              virtual void s68_HookInline() = 0;   // slot 68
+              virtual void s69_HasFastmanAPKModified() = 0;   // slot 69
+              virtual void s70_GetInternalPath() = 0;   // slot 70
+              virtual void s71_GetInternalModsPath() = 0;   // slot 71
+              virtual void s72_GetJavaVM() = 0;   // slot 72
+              virtual void s73_GetCurrentContext() = 0;   // slot 73
+              virtual void s74_DoVibro_a() = 0;   // slot 74
+              virtual void s75_DoVibro_b() = 0;   // slot 75
+              virtual void s76_CancelVibro() = 0;   // slot 76
+              virtual void s77_GetBatteryLevel() = 0;   // slot 77
+          };
+          EOF_AR_2
+          cat > src/aml_min.h <<'EOF_AR_3'
+          // ModInfo layout copied from the user's amlmod.h (AndroidModLoader). Entry macros reimplemented
+          // so we do not need iaml.h. GetInterface is resolved with dlopen/dlsym (same as libFullscreenSplash.so).
+          #pragma once
+          #include <jni.h>
+          #include <stdio.h>
+          #include <string.h>
+          #include <stdlib.h>
+          #include <ctype.h>
+          #include <dlfcn.h>
+          #include "iaml_min.h"
+
+          struct ModVersion { unsigned short major, minor, revision, build; };
+
+          class ModInfo {
+          public:
+              ModInfo(const char* g, const char* n, const char* v, const char* a) {
+                  cp(szGUID, g, sizeof(szGUID)); cp(szName, n, sizeof(szName));
+                  cp(szVersion, v, sizeof(szVersion)); cp(szAuthor, a, sizeof(szAuthor));
+                  version.major = version.minor = version.revision = version.build = 0;
+                  for (int i = 0; szGUID[i]; ++i) szGUID[i] = (char)tolower((unsigned char)szGUID[i]);
+                  if (sscanf(szVersion, "%hu.%hu.%hu.%hu", &version.major, &version.minor, &version.revision, &version.build) < 4) {
+                      if (sscanf(szVersion, "%hu.%hu.%hu", &version.major, &version.minor, &version.revision) < 3) {
+                          if (sscanf(szVersion, "%hu.%hu", &version.major, &version.minor) < 2)
+                              version.major = (unsigned short)atoi(szVersion);
+                          version.revision = 0;
+                      }
+                      version.build = 0;
+                  }
+              }
+          private:
+              static void cp(char* d, const char* s, size_t n) { strncpy(d, s, n - 1); d[n - 1] = 0; }
+              char szGUID[48];
+              char szName[48];
+              char szVersion[24];
+              char szAuthor[48];
+              ModVersion version;
+          };
+
+          typedef void* (*GetInterfaceFn)(const char*);
+          EOF_AR_3
+          cat > src/main.cpp <<'EOF_AR_4'
+          // libArabic.so  -- v0.1 PROBE build (no behaviour change unless the hook flag file exists).
+          // Purpose: prove that (1) AML loads this mod, (2) our IAML layout works, (3) exported GTASA symbols resolve.
+          #include <android/log.h>
+          #include <stdarg.h>
+          #include <sys/stat.h>
+          #include "aml_min.h"
+
+          #define GTA_FILES "/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/"   // assumed, see README
+          #define LOGFILE   GTA_FILES "arabic_log.txt"
+
+          static ModInfo modinfoLocal("com.user.arabic", "Arabic Language", "0.1.0", "user");
+          ModInfo* modinfo = &modinfoLocal;
+          IAML* aml = NULL;
+          extern "C" JNIEXPORT ModInfo* __GetModInfo() { return modinfo; }
+
+          struct AMLInitStub {
+              AMLInitStub() {
+                  void* h = dlopen("libAML.so", RTLD_NOW);
+                  if (!h) return;
+                  GetInterfaceFn gi = (GetInterfaceFn)dlsym(h, "GetInterface");
+                  if (gi) aml = (IAML*)gi("AMLInterface");
+              }
+          };
+          static AMLInitStub amlStub __attribute__((init_priority(101)));
+
+          static void Log(const char* fmt, ...) {
+              char buf[512]; va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
+              __android_log_print(ANDROID_LOG_INFO, "ArabicMod", "%s", buf);
+              if (FILE* f = fopen(LOGFILE, "a")) { fprintf(f, "%s\n", buf); fclose(f); }
+          }
+          static bool Exists(const char* p) { struct stat st; return stat(p, &st) == 0; }
+
+          static void (*orig_AddRussianTexture)() = NULL;
+          static void My_AddRussianTexture() {            // observational only: log, then run the original
+              Log("CFont::AddRussianTexture called");
+              if (orig_AddRussianTexture) orig_AddRussianTexture();
+          }
+
+          extern "C" JNIEXPORT void OnModLoad() {
+              Log("---- libArabic 0.1.0 OnModLoad ----");
+              if (!aml) { Log("FAIL: AMLInterface not obtained"); return; }
+
+              void* gta  = aml->GetLibHandle("libGTASA.so");
+              uintptr_t base = aml->GetLib("libGTASA.so");
+              Log("GetLibHandle=%p GetLib(base)=0x%08x", gta, (unsigned)base);
+              if (!gta) { Log("FAIL: libGTASA handle null"); return; }
+
+              static const char* syms[] = {
+                  "_ZN5CFont17AddRussianTextureEv", "_ZN5CFont18AddJapaneseTextureEv",
+                  "_ZN5CFont20UsingRussianLanguageE", "_ZN5CFont14LoadFontValuesEv",
+                  "_ZN5CFont20FindSubFontCharacterEth", "_ZN5CFont16GetCharacterSizeEtb",
+                  "_ZN12CMenuManager14ChangeLanguageEa", "_ZN14LanguageScreen7RussianEP12SelectScreeni",
+                  "_Z14AsciiToGxtCharPKcPt", "russian_table", "russian_unicode_table", "TheText" };
+              for (unsigned i = 0; i < sizeof(syms) / sizeof(syms[0]); ++i)
+                  Log("sym %-52s -> 0x%08x", syms[i], (unsigned)aml->GetSym(gta, syms[i]));
+
+              Log("files/TEXT/russian.gxt exists: %d", Exists(GTA_FILES "TEXT/russian.gxt"));
+              Log("files/Textures/fonts/RussianFont.met exists: %d", Exists(GTA_FILES "Textures/fonts/RussianFont.met"));
+
+              if (Exists(GTA_FILES "arabic_hook.txt")) {          // opt-in observational hook
+                  uintptr_t a = aml->GetSym(gta, "_ZN5CFont17AddRussianTextureEv");
+                  if (a) { aml->Hook((void*)a, (void*)My_AddRussianTexture, (void**)&orig_AddRussianTexture);
+                           Log("hooked AddRussianTexture, orig=%p", (void*)orig_AddRussianTexture); }
+              } else Log("no arabic_hook.txt -> no hooks installed");
+          }
+          EOF_AR_4
+          NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          if [ -z "$NDK" ] || [ ! -x "$NDK/ndk-build" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;26.1.10909125"
+            NDK="$ANDROID_HOME/ndk/26.1.10909125"
+          fi
+          "$NDK/ndk-build" NDK_PROJECT_PATH=. APP_BUILD_SCRIPT=jni/Android.mk NDK_APPLICATION_MK=jni/Application.mk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libArabic
+          path: libs/armeabi-v7a/libArabic.so
