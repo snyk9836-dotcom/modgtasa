@@ -161,10 +161,11 @@ jobs:
           #include <sys/stat.h>
           #include "aml_min.h"
 
-          #define GTA_FILES "/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/"   // assumed, see README
-          #define LOGFILE   GTA_FILES "arabic_log.txt"
+          // Path taken from the user's aml_crashlog.txt (mods path uses Android_unprotected).
+          #define GTA_FILES "/storage/emulated/0/Android_unprotected/data/com.rockstargames.gtasa/files/"
+          #define GTA_FILES2 "/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/"   // fallback
 
-          static ModInfo modinfoLocal("com.user.arabic", "Arabic Language", "0.1.0", "user");
+          static ModInfo modinfoLocal("com.user.arabic", "Arabic Language", "0.1.1", "user");
           ModInfo* modinfo = &modinfoLocal;
           IAML* aml = NULL;
           extern "C" JNIEXPORT ModInfo* __GetModInfo() { return modinfo; }
@@ -182,7 +183,10 @@ jobs:
           static void Log(const char* fmt, ...) {
               char buf[512]; va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
               __android_log_print(ANDROID_LOG_INFO, "ArabicMod", "%s", buf);
-              if (FILE* f = fopen(LOGFILE, "a")) { fprintf(f, "%s\n", buf); fclose(f); }
+              FILE* f = fopen(GTA_FILES "arabic_log.txt", "a");
+              if (!f) f = fopen(GTA_FILES2 "arabic_log.txt", "a");
+              if (!f) f = fopen("/storage/emulated/0/arabic_log.txt", "a");
+              if (f) { fprintf(f, "%s\n", buf); fclose(f); }
           }
           static bool Exists(const char* p) { struct stat st; return stat(p, &st) == 0; }
 
@@ -193,7 +197,7 @@ jobs:
           }
 
           extern "C" JNIEXPORT void OnModLoad() {
-              Log("---- libArabic 0.1.0 OnModLoad ----");
+              Log("---- libArabic 0.1.1 OnModLoad ----");
               if (!aml) { Log("FAIL: AMLInterface not obtained"); return; }
 
               void* gta  = aml->GetLibHandle("libGTASA.so");
