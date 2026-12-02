@@ -154,18 +154,25 @@ jobs:
           typedef void* (*GetInterfaceFn)(const char*);
           EOF_AR_3
           cat > src/main.cpp <<'EOF_AR_4'
-          // libArabic.so  -- v0.1 PROBE build (no behaviour change unless the hook flag file exists).
-          // Purpose: prove that (1) AML loads this mod, (2) our IAML layout works, (3) exported GTASA symbols resolve.
+          // libArabic.so v0.2 -- ASSET OVERRIDE build.
+          // libGTASA imports exactly 6 AAsset functions (verified with nm -D on the user's libGTASA.so).
+          // We patch their GOT slots (offsets verified in the file's .rel.plt) so that any asset name whose
+          // lower-cased basename exists in <files>/arabic/ is served from that folder instead of the APK.
+          // Everything is logged to arabic_log.txt. Untested on device.
           #include <android/log.h>
           #include <stdarg.h>
           #include <sys/stat.h>
+          #include <sys/mman.h>
+          #include <sys/types.h>
+          #include <unistd.h>
+          #include <link.h>
+          #include <pthread.h>
           #include "aml_min.h"
 
-          // Path taken from the user's aml_crashlog.txt (mods path uses Android_unprotected).
-          #define GTA_FILES "/storage/emulated/0/Android_unprotected/data/com.rockstargames.gtasa/files/"
-          #define GTA_FILES2 "/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/"   // fallback
+          #define DIR1 "/storage/emulated/0/Android_unprotected/data/com.rockstargames.gtasa/files/"
+          #define DIR2 "/storage/emulated/0/Android/data/com.rockstargames.gtasa/files/"
 
-          static ModInfo modinfoLocal("com.user.arabic", "Arabic Language", "0.1.1", "user");
+          static ModInfo modinfoLocal("com.user.arabic", "Arabic Language", "0.2.0", "user");
           ModInfo* modinfo = &modinfoLocal;
           IAML* aml = NULL;
           extern "C" JNIEXPORT ModInfo* __GetModInfo() { return modinfo; }
@@ -180,48 +187,171 @@ jobs:
           };
           static AMLInitStub amlStub __attribute__((init_priority(101)));
 
+          // ---------------- logging ----------------
           static void Log(const char* fmt, ...) {
-              char buf[512]; va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
+              char buf[600]; va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof(buf), fmt, ap); va_end(ap);
               __android_log_print(ANDROID_LOG_INFO, "ArabicMod", "%s", buf);
-              FILE* f = fopen(GTA_FILES "arabic_log.txt", "a");
-              if (!f) f = fopen(GTA_FILES2 "arabic_log.txt", "a");
+              FILE* f = fopen(DIR1 "arabic_log.txt", "a");
+              if (!f) f = fopen(DIR2 "arabic_log.txt", "a");
               if (!f) f = fopen("/storage/emulated/0/arabic_log.txt", "a");
               if (f) { fprintf(f, "%s\n", buf); fclose(f); }
           }
-          static bool Exists(const char* p) { struct stat st; return stat(p, &st) == 0; }
+          static bool IsDir(const char* p) { struct stat st; return stat(p, &st) == 0 && S_ISDIR(st.st_mode); }
 
-          static void (*orig_AddRussianTexture)() = NULL;
-          static void My_AddRussianTexture() {            // observational only: log, then run the original
-              Log("CFont::AddRussianTexture called");
-              if (orig_AddRussianTexture) orig_AddRussianTexture();
+          // ---------------- minimal AAsset types (no NDK header needed) ----------------
+          struct AAssetManager; struct AAsset;
+          typedef AAsset* (*fn_open)(AAssetManager*, const char*, int);
+          typedef int     (*fn_read)(AAsset*, void*, size_t);
+          typedef off_t   (*fn_seek)(AAsset*, off_t, int);
+          typedef off_t   (*fn_len)(AAsset*);
+          typedef void    (*fn_close)(AAsset*);
+          static fn_open o_open; static fn_read o_read; static fn_seek o_seek;
+          static fn_len o_len, o_rem; static fn_close o_close;
+
+          static char g_dir[300] = "";        // e.g. .../files/arabic/
+          static int  g_openLogged = 0;
+
+          // ---------------- fake assets backed by memory ----------------
+          struct Fake { unsigned char* d; long n; long p; };
+          static Fake* g_fk[64];
+          static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
+          static Fake* FindFake(AAsset* a) {
+              if (!a) return NULL;
+              Fake* r = NULL;
+              pthread_mutex_lock(&g_mu);
+              for (int i = 0; i < 64; ++i) if (g_fk[i] == (Fake*)a) { r = g_fk[i]; break; }
+              pthread_mutex_unlock(&g_mu);
+              return r;
+          }
+          static bool AddFake(Fake* f) {
+              bool ok = false;
+              pthread_mutex_lock(&g_mu);
+              for (int i = 0; i < 64; ++i) if (!g_fk[i]) { g_fk[i] = f; ok = true; break; }
+              pthread_mutex_unlock(&g_mu);
+              return ok;
+          }
+          static void DelFake(Fake* f) {
+              pthread_mutex_lock(&g_mu);
+              for (int i = 0; i < 64; ++i) if (g_fk[i] == f) g_fk[i] = NULL;
+              pthread_mutex_unlock(&g_mu);
+          }
+
+          static AAsset* H_open(AAssetManager* m, const char* name, int mode) {
+              if (name && g_openLogged < 400) {
+                  ++g_openLogged;
+                  if (strstr(name, "xt") || strstr(name, "ont") || strstr(name, "gxt") || strstr(name, "GXT") || strstr(name, ".met") || g_openLogged < 60)
+                      Log("open: %s", name);
+              }
+              if (name && g_dir[0]) {
+                  const char* b = name; for (const char* c = name; *c; ++c) if (*c == '/' || *c == '\\') b = c + 1;
+                  char low[120]; size_t i = 0; for (; b[i] && i < sizeof(low) - 1; ++i) low[i] = (char)tolower((unsigned char)b[i]); low[i] = 0;
+                  if (low[0]) {
+                      char path[460]; snprintf(path, sizeof(path), "%s%s", g_dir, low);
+                      FILE* f = fopen(path, "rb");
+                      if (f) {
+                          fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+                          if (n > 0 && n < 64 * 1024 * 1024) {
+                              unsigned char* d = (unsigned char*)malloc((size_t)n);
+                              Fake* fk = (Fake*)malloc(sizeof(Fake));
+                              if (d && fk && fread(d, 1, (size_t)n, f) == (size_t)n) {
+                                  fk->d = d; fk->n = n; fk->p = 0;
+                                  if (AddFake(fk)) { fclose(f); Log("OVERRIDE served: %s (%ld bytes) for request '%s'", path, n, name); return (AAsset*)fk; }
+                              }
+                              free(d); free(fk);
+                          }
+                          fclose(f);
+                      }
+                  }
+              }
+              return o_open(m, name, mode);
+          }
+          static int H_read(AAsset* a, void* buf, size_t cnt) {
+              Fake* f = FindFake(a); if (!f) return o_read(a, buf, cnt);
+              long left = f->n - f->p, k = (long)cnt < left ? (long)cnt : left;
+              if (k <= 0) return 0;
+              memcpy(buf, f->d + f->p, (size_t)k); f->p += k; return (int)k;
+          }
+          static off_t H_seek(AAsset* a, off_t off, int whence) {
+              Fake* f = FindFake(a); if (!f) return o_seek(a, off, whence);
+              long np = whence == 0 ? off : whence == 1 ? f->p + off : f->n + off;
+              if (np < 0 || np > f->n) return (off_t)-1;
+              f->p = np; return (off_t)np;
+          }
+          static off_t H_len(AAsset* a) { Fake* f = FindFake(a); return f ? (off_t)f->n : o_len(a); }
+          static off_t H_rem(AAsset* a) { Fake* f = FindFake(a); return f ? (off_t)(f->n - f->p) : o_rem(a); }
+          static void H_close(AAsset* a) {
+              Fake* f = FindFake(a); if (!f) { o_close(a); return; }
+              DelFake(f); free(f->d); free(f);
+          }
+
+          // ---------------- GOT patching ----------------
+          static uintptr_t g_bias = 0;
+          static int PhdrCb(struct dl_phdr_info* info, size_t, void*) {
+              if (info->dlpi_name && strstr(info->dlpi_name, "libGTASA.so")) { g_bias = (uintptr_t)info->dlpi_addr; return 1; }
+              return 0;
+          }
+          static int MapsProt(uintptr_t addr) {   // returns PROT_* of the mapping that holds addr, or -1
+              FILE* f = fopen("/proc/self/maps", "r"); if (!f) return -1;
+              char line[512]; int res = -1;
+              while (fgets(line, sizeof(line), f)) {
+                  unsigned long lo, hi; char pr[8];
+                  if (sscanf(line, "%lx-%lx %7s", &lo, &hi, pr) == 3 && addr >= lo && addr < hi) {
+                      res = (pr[0] == 'r' ? PROT_READ : 0) | (pr[1] == 'w' ? PROT_WRITE : 0) | (pr[2] == 'x' ? PROT_EXEC : 0); break;
+                  }
+              }
+              fclose(f); return res;
+          }
+          struct Imp { const char* name; uintptr_t off; void* repl; void** orig; };
+
+          static void InstallAssetHooks() {
+              dl_iterate_phdr(PhdrCb, NULL);
+              Log("libGTASA load bias = 0x%08x", (unsigned)g_bias);
+              if (!g_bias) { Log("FAIL: libGTASA not found by dl_iterate_phdr"); return; }
+              void* la = dlopen("libandroid.so", RTLD_NOW);
+              if (!la) { Log("FAIL: dlopen libandroid.so"); return; }
+              // GOT slot offsets: from .rel.plt of the user's libGTASA.so (readelf -r), static for this exact build.
+              Imp imps[] = {
+                  { "AAssetManager_open",          0x0067493c, (void*)H_open,  (void**)&o_open  },
+                  { "AAsset_read",                 0x00670ba8, (void*)H_read,  (void**)&o_read  },
+                  { "AAsset_seek",                 0x00670704, (void*)H_seek,  (void**)&o_seek  },
+                  { "AAsset_getLength",            0x00672034, (void*)H_len,   (void**)&o_len   },
+                  { "AAsset_getRemainingLength",   0x006754e8, (void*)H_rem,   (void**)&o_rem   },
+                  { "AAsset_close",                0x00670698, (void*)H_close, (void**)&o_close },
+              };
+              const int N = sizeof(imps) / sizeof(imps[0]);
+              void* real[N]; bool allOk = true;
+              for (int i = 0; i < N; ++i) {
+                  real[i] = dlsym(la, imps[i].name);
+                  void* cur = *(void**)(g_bias + imps[i].off);
+                  Log("slot %-26s @0x%08x cur=%p dlsym=%p %s", imps[i].name, (unsigned)(g_bias + imps[i].off), cur, real[i], (cur == real[i] && cur) ? "OK" : "MISMATCH");
+                  if (!real[i] || cur != real[i]) allOk = false;
+              }
+              if (!allOk) { Log("ABORT: slot values do not match libandroid functions -> NO hooks installed"); return; }
+              long ps = sysconf(_SC_PAGESIZE);
+              for (int i = 0; i < N; ++i) {      // set originals first, then patch (all-or-nothing verified above)
+                  *imps[i].orig = real[i];
+              }
+              for (int i = 0; i < N; ++i) {
+                  uintptr_t slot = g_bias + imps[i].off, page = slot & ~(uintptr_t)(ps - 1);
+                  int orig = MapsProt(slot); if (orig < 0) orig = PROT_READ;
+                  if (mprotect((void*)page, (size_t)ps, PROT_READ | PROT_WRITE) != 0) { Log("mprotect failed for %s", imps[i].name); continue; }
+                  *(void**)slot = imps[i].repl;
+                  mprotect((void*)page, (size_t)ps, orig);
+              }
+              Log("asset hooks installed (6/6)");
           }
 
           extern "C" JNIEXPORT void OnModLoad() {
-              Log("---- libArabic 0.1.1 OnModLoad ----");
-              if (!aml) { Log("FAIL: AMLInterface not obtained"); return; }
-
-              void* gta  = aml->GetLibHandle("libGTASA.so");
-              uintptr_t base = aml->GetLib("libGTASA.so");
-              Log("GetLibHandle=%p GetLib(base)=0x%08x", gta, (unsigned)base);
-              if (!gta) { Log("FAIL: libGTASA handle null"); return; }
-
-              static const char* syms[] = {
-                  "_ZN5CFont17AddRussianTextureEv", "_ZN5CFont18AddJapaneseTextureEv",
-                  "_ZN5CFont20UsingRussianLanguageE", "_ZN5CFont14LoadFontValuesEv",
-                  "_ZN5CFont20FindSubFontCharacterEth", "_ZN5CFont16GetCharacterSizeEtb",
-                  "_ZN12CMenuManager14ChangeLanguageEa", "_ZN14LanguageScreen7RussianEP12SelectScreeni",
-                  "_Z14AsciiToGxtCharPKcPt", "russian_table", "russian_unicode_table", "TheText" };
-              for (unsigned i = 0; i < sizeof(syms) / sizeof(syms[0]); ++i)
-                  Log("sym %-52s -> 0x%08x", syms[i], (unsigned)aml->GetSym(gta, syms[i]));
-
-              Log("files/TEXT/russian.gxt exists: %d", Exists(GTA_FILES "TEXT/russian.gxt"));
-              Log("files/Textures/fonts/RussianFont.met exists: %d", Exists(GTA_FILES "Textures/fonts/RussianFont.met"));
-
-              if (Exists(GTA_FILES "arabic_hook.txt")) {          // opt-in observational hook
-                  uintptr_t a = aml->GetSym(gta, "_ZN5CFont17AddRussianTextureEv");
-                  if (a) { aml->Hook((void*)a, (void*)My_AddRussianTexture, (void**)&orig_AddRussianTexture);
-                           Log("hooked AddRussianTexture, orig=%p", (void*)orig_AddRussianTexture); }
-              } else Log("no arabic_hook.txt -> no hooks installed");
+              Log("---- libArabic 0.2.0 OnModLoad ----");
+              const char* dirs[] = { DIR1 "arabic/", DIR2 "arabic/" };
+              for (int i = 0; i < 2; ++i) if (IsDir(dirs[i])) { snprintf(g_dir, sizeof(g_dir), "%s", dirs[i]); break; }
+              Log("override folder: %s", g_dir[0] ? g_dir : "(NOT FOUND: create files/arabic/)");
+              if (aml) {
+                  void* gta = aml->GetLibHandle("libGTASA.so");
+                  Log("aml ok, GetLibHandle=%p", gta);
+              } else Log("aml interface NOT obtained");
+              if (g_dir[0]) InstallAssetHooks();
+              else Log("no override folder -> no hooks installed (game unchanged)");
           }
           EOF_AR_4
           NDK="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
